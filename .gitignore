@@ -1,4 +1,40 @@
+# Local settings and environments
 .env
-__pycache__/
+.env.*
+!.env.example
 venv/
+.venv/
+.aws/
+*.pem
+*.key
+secrets.json
+credentials.json
+
+# Python and test outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+
+# Local datasets and SQLite files
 *.csv
+*.zip
+/data/raw/*
+/data/processed/*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Editor settings and temporary files
+.vscode/
+.idea/
+*.code-workspace
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
