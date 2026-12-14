@@ -4,6 +4,7 @@
 !.env.example
 venv/
 .venv/
+.venv-*/
 .aws/
 *.pem
 *.key
@@ -38,3 +39,12 @@ htmlcov/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Local PostgreSQL recovery artifacts
+recover_pg.*
+*pg_hba.conf*
+*.backup
+*.dump
+*.bak
+.pgpass
+pgpass.conf
