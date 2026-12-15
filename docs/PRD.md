@@ -90,3 +90,58 @@ Verified on Windows with a fresh Python 3.13.14 environment and PostgreSQL 18.6.
 - [x] Read-only reconciliation matched all nine tables in 100.19 and 137.51 seconds across two runs with four known source warnings and zero failures. The SQLite checksum was unchanged.
 - [x] All 12 PostgreSQL queries ran in 2.091 seconds. The eight shared SQLite queries took 6.461 seconds. All 48 shared result rows matched.
 - [x] Saved timing samples, median plans, SQL hash, result hashes, storage sizes and refresh trials support the Step 7 measurements. No new performance claim is based on the release smoke test.
+
+## Level 3 | dbt transformations
+
+### Step 1 installation and connectivity
+
+- [x] Install dbt-core 1.12.8 and dbt-postgres 1.11.0 on Python 3.13.14 in an isolated environment. Both environments passed pip check. All 71 existing tests passed with live checks enabled.
+- [x] Parse the empty project and keep generated files and local credentials out of Git. A temporary read-only diagnostic using orders_app passed dbt debug on PostgreSQL 18.6.
+- [x] Verified dbt debug as orders_dbt and effective privileges. SELECT on all nine raw tables, no raw writes or CREATE in raw, no database-wide CREATE, and USAGE and CREATE in staging and marts.
+
+See [setup instructions](../README.md#dbt-setup).
+
+### Step 2 source verification
+
+- [x] Parsed nine raw sources and 53 documented columns, including the generated identity.
+- [x] Passed all 55 [source checks](data_quality.md#dbt-source-checks) in 3.35 seconds with no warnings, errors or skips. The 71 existing Python tests passed in 4.912 seconds with live checks enabled.
+- [x] Verified 1,550,922 rows. SHA-256 hashes of ordered PostgreSQL binary exports matched before and after testing for every table, including generated IDs. The checks streamed data in memory.
+- [x] Configured staging and intermediate folders to share staging and the marts folder to use marts. No transformation models or new database schemas were created.
+
+### Step 3 staging views
+
+- [x] Built nine views in staging as orders_dbt without additional grants. Both builds passed all 64 staging tests in 5.14 and 5.76 seconds respectively.
+- [x] Verified all 53 column names against the model documentation and types against raw. Both runs matched the expected transformed values across 1,550,922 records. All nine original raw fingerprints remained unchanged.
+- [x] All 55 source tests passed in 3.44 seconds and 71 Python tests passed in 3.098 seconds with live checks enabled.
+- [x] Limited this step to single-source staging views. Intermediate models and marts follow in Steps 4 through 6.
+
+### Step 4 intermediate transformations
+
+- [x] Built all 14 views and passed 156 dbt tests twice in 11.80 and 11.26 seconds. All five intermediate views belong to orders_dbt in staging.
+- [x] Both runs matched the [verified totals](data_quality.md#intermediate-validation) and retained all orders and products. All nine raw SHA-256 fingerprints matched before and after.
+- [x] All 75 Python tests passed in 3.100 seconds, including four new read-only synthetic tests. No additional permissions or marts were required.
+
+### Step 5 dimensional model
+
+- [x] Materialized [four dimensions and three facts](dimensional_model.md) in marts with the existing orders_dbt grants. No aggregate reporting tables were created.
+- [x] Verified 99,441 orders, 112,650 items and 103,886 payments with exact per-order reconciliation and a continuous 1,314-day calendar.
+- [x] Two complete builds took 20.58 and 21.39 seconds locally. Each passed 233 data tests and built 21 models. All seven table fingerprints matched across builds. All nine raw fingerprints remained unchanged.
+- [x] All 79 Python tests passed in 3.845 seconds including four new read-only dimensional tests.
+
+### Step 6 business reporting
+
+- [x] Published locally as six tables in the authorized marts schema. See [metric definitions](business_metrics.md) for grains, filters, denominators and coverage.
+- [x] Two full builds ran in 25.44 and 25.80 seconds. Each built 27 models and passed 281 data tests. All six report hashes matched across builds and all nine raw hashes were unchanged.
+- [x] Reproduced all 3,142 ordered rows from the 12 existing analytical queries using reporting tables and the order fact for status counts. Payment methods reconciled separately to payment facts.
+- [x] All 87 Python tests passed in 4.235 seconds with live checks enabled. Dashboard work remains deferred.
+
+### Step 7 release verification
+
+Verified locally on December 15, 2026 for v0.3.0.
+
+- [x] Installed the two requirements files in separate fresh Python 3.13 environments. Both dependency checks passed. The application and dbt logins retained their existing privileges.
+- [x] Two builds with partial parsing disabled completed in 30.10 and 25.61 seconds. Each produced 14 views and 13 tables and passed all 284 data tests. All 13 table hashes matched before and after each build. The nine raw hashes were unchanged.
+- [x] Rechecked all 3,142 reference SQL result rows and payment methods. Financial totals matched the validated snapshot. The 87 Python tests passed with live checks enabled.
+- [x] Generated local documentation. The catalog and manifest agreed on all 202 model columns and 53 source columns. All 27 models and nine sources have descriptions and test coverage. The dependency graph contains 40 model-to-parent links and no cycles.
+
+Use the [README](../README.md#local-dbt-documentation-and-lineage) to regenerate and view the documentation. Generated artifacts stay local.

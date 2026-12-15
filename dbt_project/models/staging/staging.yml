@@ -1,0 +1,299 @@
+version: 2
+
+models:
+  - name: stg_olist_customers
+    description: One customer registration per customer_id. Repeat buyers can have multiple registrations.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: customers
+    columns:
+      - name: customer_id
+        description: Registration key referenced by orders.
+        data_tests:
+          - not_null
+          - unique
+      - name: customer_unique_id
+        description: Stable buyer identifier for repeat purchases.
+        data_tests:
+          - not_null
+      - name: customer_zip_code_prefix
+        description: Buyer postal prefix retained as text with leading zeros.
+        data_tests:
+          - not_null
+      - name: customer_city
+        description: City of the registered buyer. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: customer_state
+        description: Brazilian state code of the buyer. Trimmed and uppercase.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_sellers
+    description: One marketplace seller per seller ID.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: sellers
+    columns:
+      - name: seller_id
+        description: Seller key referenced by order lines.
+        data_tests:
+          - not_null
+          - unique
+      - name: seller_zip_code_prefix
+        description: Seller postal prefix including leading zeros.
+        data_tests:
+          - not_null
+      - name: seller_city
+        description: Seller business city. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: seller_state
+        description: Brazilian state code of the seller. Trimmed and uppercase.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_category_translation
+    description: One English translation per listed Portuguese category. Coverage is incomplete.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: category_translation
+    columns:
+      - name: product_category_name
+        description: Original Portuguese category label.
+        data_tests:
+          - not_null
+          - unique
+      - name: product_category_name_english
+        description: English category label for reporting.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_products
+    description: One catalog entry per product, including incomplete listings.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: products
+    columns:
+      - name: product_id
+        description: Product key referenced by order lines.
+        data_tests:
+          - not_null
+          - unique
+      - name: product_category_name
+        description: Portuguese category label when available.
+      - name: product_name_length
+        description: Character count of the source product name.
+      - name: product_description_length
+        description: Character count of the listing description.
+      - name: product_photo_count
+        description: Number of photos on the listing.
+      - name: product_weight_g
+        description: Product weight in grams.
+      - name: product_length_cm
+        description: Product length in centimeters.
+      - name: product_height_cm
+        description: Product height in centimeters.
+      - name: product_width_cm
+        description: Product width in centimeters.
+
+  - name: stg_olist_orders
+    description: One purchase per order across all statuses, including cancellations.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: orders
+    columns:
+      - name: order_id
+        description: Purchase identifier shared by items, payments and reviews.
+        data_tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: Registration used for this purchase.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_customers')
+                field: customer_id
+      - name: order_status
+        description: Last recorded fulfillment status. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: purchased_at
+        description: Local time the customer placed the order.
+        data_tests:
+          - not_null
+      - name: approved_at
+        description: Payment approval time when recorded.
+      - name: handed_to_carrier_at
+        description: Time of handoff to the carrier when recorded.
+      - name: delivered_at
+        description: Actual receipt time when recorded.
+      - name: estimated_delivery_at
+        description: Promised delivery date for the order.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_order_items
+    description: One item sequence per order. A purchase can include multiple sellers.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: order_items
+      - unique_pair:
+          arguments:
+            columns: [order_id, order_item_id]
+    columns:
+      - name: order_id
+        description: Order containing the item.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: order_item_id
+        description: Line sequence within the order, stored as text.
+        data_tests:
+          - not_null
+      - name: product_id
+        description: Catalog product sold on this line.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_products')
+                field: product_id
+      - name: seller_id
+        description: Seller fulfilling this line.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_sellers')
+                field: seller_id
+      - name: shipping_deadline_at
+        description: Deadline for handing this item to the carrier.
+        data_tests:
+          - not_null
+      - name: price
+        description: Item price in Brazilian reais before freight.
+        data_tests:
+          - not_null
+      - name: freight_value
+        description: Freight allocated to this line in Brazilian reais.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_order_payments
+    description: One payment sequence per order. Split payments have separate rows.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: order_payments
+      - unique_pair:
+          arguments:
+            columns: [order_id, payment_sequence]
+    columns:
+      - name: order_id
+        description: Purchase receiving the payment.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: payment_sequence
+        description: Payment sequence within the purchase.
+        data_tests:
+          - not_null
+      - name: payment_type
+        description: Recorded method of payment. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: payment_installments
+        description: Number of installments for this payment.
+        data_tests:
+          - not_null
+      - name: payment_value
+        description: Recorded payment amount in Brazilian reais.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_order_reviews
+    description: One review and order pair. Review identifiers can recur across orders.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: order_reviews
+      - unique_pair:
+          arguments:
+            columns: [review_id, order_id]
+    columns:
+      - name: review_id
+        description: Review identifier scoped to its order for uniqueness.
+        data_tests:
+          - not_null
+      - name: order_id
+        description: Order evaluated by the buyer.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: review_score
+        description: Rating submitted by the buyer.
+        data_tests:
+          - not_null
+      - name: review_comment_title
+        description: Optional headline supplied by the buyer. Whitespace-only text becomes NULL.
+      - name: review_comment_message
+        description: Optional free text feedback. Whitespace-only text becomes NULL.
+      - name: review_created_at
+        description: Time the review survey was created.
+        data_tests:
+          - not_null
+      - name: review_answered_at
+        description: Time the buyer submitted the response.
+        data_tests:
+          - not_null
+
+  - name: stg_olist_geolocation
+    description: One observed coordinate per row. Identical observations and repeated postal prefixes are intentional.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: geolocation
+    columns:
+      - name: geolocation_id
+        description: Generated identity distinguishing repeated observations.
+        data_tests:
+          - not_null
+          - unique
+      - name: geolocation_zip_code_prefix
+        description: Postal prefix as text, shared by multiple observations.
+        data_tests:
+          - not_null
+      - name: latitude
+        description: Latitude in decimal degrees.
+        data_tests:
+          - not_null
+      - name: longitude
+        description: Longitude in decimal degrees.
+        data_tests:
+          - not_null
+      - name: geolocation_city
+        description: City associated with the observation. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: geolocation_state
+        description: Brazilian state code for the observation. Trimmed and uppercase.
+        data_tests:
+          - not_null

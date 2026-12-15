@@ -1,0 +1,354 @@
+version: 2
+
+models:
+  - name: dim_customers
+    description: One row per customer registration. Group customer_unique_id for repeat buyers.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: customers
+    columns:
+      - name: customer_id
+        description: Order-specific registration key.
+        data_tests:
+          - not_null
+          - unique
+      - name: customer_unique_id
+        description: Stable buyer identifier for repeat purchases.
+        data_tests:
+          - not_null
+      - name: customer_zip_code_prefix
+        description: Buyer postal prefix retained as text with leading zeros.
+        data_tests:
+          - not_null
+      - name: customer_city
+        description: City of the registered buyer. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: customer_state
+        description: Brazilian state code of the buyer. Trimmed and uppercase.
+        data_tests:
+          - not_null
+
+  - name: dim_products
+    description: One row per catalog product, retaining missing categories.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: products
+    columns:
+      - name: product_id
+        description: Product key referenced by order lines.
+        data_tests:
+          - not_null
+          - unique
+      - name: product_category_name
+        description: Portuguese category label when available.
+      - name: product_category_name_english
+        description: English category label for reporting.
+      - name: category_label
+        description: English label, then original Portuguese, then Unknown for display.
+        data_tests:
+          - not_null
+      - name: product_name_length
+        description: Character count of the source product name.
+      - name: product_description_length
+        description: Character count of the listing description.
+      - name: product_photo_count
+        description: Number of photos on the listing.
+      - name: product_weight_g
+        description: Product weight in grams.
+      - name: product_length_cm
+        description: Product length in centimeters.
+      - name: product_height_cm
+        description: Product height in centimeters.
+      - name: product_width_cm
+        description: Product width in centimeters.
+
+  - name: dim_sellers
+    description: One row per marketplace seller.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: sellers
+    columns:
+      - name: seller_id
+        description: Seller key referenced by order lines.
+        data_tests:
+          - not_null
+          - unique
+      - name: seller_zip_code_prefix
+        description: Seller postal prefix including leading zeros.
+        data_tests:
+          - not_null
+      - name: seller_city
+        description: Seller business city. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: seller_state
+        description: Brazilian state code of the seller. Trimmed and uppercase.
+        data_tests:
+          - not_null
+
+  - name: dim_date
+    description: One row per calendar day across purchase, fulfillment and review dates.
+    columns:
+      - name: date_key
+        description: Local calendar date and primary key.
+        data_tests:
+          - not_null
+          - unique
+      - name: calendar_year
+        description: Four-digit Gregorian year.
+        data_tests:
+          - not_null
+      - name: calendar_quarter
+        description: Quarter of the calendar year from 1 to 4.
+        data_tests:
+          - not_null
+      - name: month_number
+        description: Calendar month from 1 to 12.
+        data_tests:
+          - not_null
+      - name: month_start
+        description: First day of the month, including partial months.
+        data_tests:
+          - not_null
+      - name: iso_weekday
+        description: Monday is 1 and Sunday is 7.
+        data_tests:
+          - not_null
+      - name: is_weekend
+        description: True for Saturday or Sunday.
+        data_tests:
+          - not_null
+
+  - name: fct_orders
+    description: One row per order across all statuses, including orders without children.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: orders
+    columns:
+      - name: order_id
+        description: Original purchase identifier across all order statuses.
+        data_tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: Order-specific registration key.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: order_status
+        description: Last recorded fulfillment status. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: purchase_date
+        description: Local purchase date used for monthly attribution.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: approval_date
+        description: Local approval date when recorded.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: carrier_date
+        description: Local carrier handoff date when recorded.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: delivery_date
+        description: Actual local receipt date when recorded.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: estimated_delivery_date
+        description: Promised receipt date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: purchased_at
+        description: Local time the customer placed the order.
+        data_tests:
+          - not_null
+      - name: approved_at
+        description: Payment approval time when recorded.
+      - name: handed_to_carrier_at
+        description: Time of handoff to the carrier when recorded.
+      - name: delivered_at
+        description: Actual receipt time when recorded.
+      - name: estimated_delivery_at
+        description: Promised delivery date for the order.
+        data_tests:
+          - not_null
+      - name: item_count
+        description: Item rows, including repeated products.
+        data_tests:
+          - not_null
+      - name: product_value_brl
+        description: Sum of line prices excluding freight in BRL.
+      - name: freight_brl
+        description: Sum of item freight charges in BRL.
+      - name: payment_count
+        description: Recorded payment rows including split tenders.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: Sum of payment rows in BRL before refund adjustments.
+      - name: review_count
+        description: Number of review rows including ratings without comments.
+        data_tests:
+          - not_null
+      - name: average_review_score
+        description: Arithmetic mean across all recorded ratings for this order.
+      - name: delivery_days
+        description: Fractional days from purchase to receipt for measurable delivered orders.
+      - name: delivered_on_time
+        description: True for delivery by the promised calendar date, NULL when unmeasurable.
+
+  - name: fct_order_items
+    description: One row per item sequence within an order. Price excludes freight.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: order_items
+      - unique_pair:
+          arguments:
+            columns: [order_id, order_item_id]
+    columns:
+      - name: order_id
+        description: Original purchase identifier across all order statuses.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: order_item_id
+        description: Line sequence within the order, stored as text.
+        data_tests:
+          - not_null
+      - name: customer_id
+        description: Order-specific registration key.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: product_id
+        description: Product key referenced by order lines.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+      - name: seller_id
+        description: Seller key referenced by order lines.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sellers')
+                field: seller_id
+      - name: purchase_date
+        description: Local purchase date used for monthly attribution.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: order_status
+        description: Last recorded fulfillment status. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: shipping_deadline_date
+        description: Local date of the item shipping deadline.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: shipping_deadline_at
+        description: Deadline for handing this item to the carrier.
+        data_tests:
+          - not_null
+      - name: product_value_brl
+        description: Line price in BRL excluding freight.
+        data_tests:
+          - not_null
+      - name: freight_brl
+        description: Line freight charge in BRL.
+        data_tests:
+          - not_null
+
+  - name: fct_order_payments
+    description: One row per payment sequence within an order. Purchase date is used for attribution.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: order_payments
+      - unique_pair:
+          arguments:
+            columns: [order_id, payment_sequence]
+    columns:
+      - name: order_id
+        description: Original purchase identifier across all order statuses.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: payment_sequence
+        description: Payment sequence within the purchase.
+        data_tests:
+          - not_null
+      - name: customer_id
+        description: Order-specific registration key.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: purchase_date
+        description: Local purchase date used for monthly attribution.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: payment_type
+        description: Recorded method of payment. Trimmed and lowercase.
+        data_tests:
+          - not_null
+      - name: payment_installments
+        description: Number of installments for this payment.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: BRL recorded for this payment entry before any refund adjustment.
+        data_tests:
+          - not_null

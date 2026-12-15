@@ -2,24 +2,28 @@
 
 How much did Olist customers pay, how often did they return, and how reliably were orders delivered? This local batch pipeline answers those questions across **99,441 orders** and verifies every source record in two independent databases.
 
-**Verified on Windows** with Python 3.13.14, pandas, SQLite, PostgreSQL 18.6, Psycopg 3 and unittest.
+**Verified on Windows** with Python 3.13.14, pandas, SQLite, PostgreSQL 18.6, Psycopg 3, dbt Core and unittest.
+
+**1,550,922 rows per database** | **27 dbt models** | **284 dbt tests** | **87 Python tests**
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    A[9 Olist CSV or ZIP files] --> B[SQLite batch inserts]
-    A --> C[PostgreSQL COPY]
-    D[SHA-256 baseline] --> B
-    D --> C
-    B -->|Validate then commit| E[(SQLite)]
-    C -->|Validate then commit| F[(PostgreSQL raw)]
-    E --> G[Read-only reconciliation]
-    F --> G
-    A --> G
-    E --> H[8 shared SQL metrics]
-    F --> H
-    F --> I[4 advanced analyses]
+flowchart TD
+    files[9 Olist CSV or ZIP files] --> py[Python loaders and SHA-256 checks]
+    py -->|Batch inserts| sqlite[(SQLite)]
+    py -->|COPY| raw[(PostgreSQL raw)]
+    sqlite --> verify[Read-only reconciliation]
+    raw --> verify
+    raw --> stage[9 staging views]
+    stage --> intermediate[5 intermediate views]
+    stage --> star[4 dimensions and 3 facts]
+    intermediate --> star
+    star --> reports[6 business reports]
+    raw --> analytics[12 reference SQL queries]
+    analytics --> compare[Metric comparison]
+    reports --> compare
+    star --> compare
 ```
 
 - **1,550,922 rows per database** matched the [source snapshot](docs/dataset_baseline.json) across nine tables. Reconciliation checks typed row fingerprints, duplicate counts, exact cents, timestamps, keys and leading zeros.
@@ -105,9 +109,65 @@ With both databases populated, run between refreshes. Reports stay local under `
 .\venv\Scripts\python.exe analytics/benchmark_postgres.py
 ```
 
+## dbt setup
+
+The [dbt project](dbt_project/dbt_project.yml) builds 14 views, seven dimensional tables and six reporting tables in PostgreSQL. Use a separate environment because dbt-common requires python-dateutil below 3 and ingestion pins 4.0.0.
+
+```powershell
+.\venv\Scripts\python.exe -m venv .venv-dbt
+.\.venv-dbt\Scripts\python.exe -m pip install -r dbt_project/requirements.txt
+.\.venv-dbt\Scripts\python.exe -m pip check
+```
+
+After initializing the nine raw tables, run [the administrator script](dbt_project/setup_role.sql) once on a new installation. It creates `orders_dbt` with SELECT on those tables and USAGE and CREATE in administrator-owned `staging` and `marts`. It stops on existing objects. Review any existing grants before proceeding.
+
+```powershell
+& 'C:\Program Files\PostgreSQL\18\bin\psql.exe' -X -W -h 127.0.0.1 -p 5432 -U postgres -d orders_analytics -f .\dbt_project\setup_role.sql
+```
+
+Enter the administrator password, then a distinct dbt password twice. After COMMIT, set `DBT_ENV_SECRET_ORDERS_PASSWORD` privately in the ignored root `.env`. Keep the ingestion password separate. The wrapper passes the dbt password from that file to the isolated dbt CLI. A process environment value takes precedence.
+
+```powershell
+.\venv\Scripts\python.exe dbt_project/check_connection.py
+```
+
+The [profile](dbt_project/profiles.yml) targets local PostgreSQL and defaults to staging. A successful `dbt debug` confirms login, not table grants. Newly created raw tables need explicit SELECT grants.
+
+### Check sources and build all models
+
+With the raw tables populated, run these commands from the repository root.
+
+```powershell
+.\venv\Scripts\python.exe dbt_project/check_connection.py parse
+.\venv\Scripts\python.exe dbt_project/check_connection.py test
+.\venv\Scripts\python.exe dbt_project/check_connection.py build
+```
+
+The optional source check runs independently. The full build repeats those checks and refreshes all 13 tables in `marts`. Run it after each ingestion. Views reflect source changes immediately. Avoid overlapping loads, builds and reporting because models are replaced individually.
+
+| Layer | Output | Purpose |
+|---|---|---|
+| [Staging](dbt_project/models/staging/staging.yml) | 9 views | Standardize text and column names while preserving every observation |
+| [Intermediate](dbt_project/models/intermediate/README.md) | 5 views | Aggregate items, payments and reviews separately to prevent double counting |
+| [Dimensional](docs/dimensional_model.md) | 7 tables | Share customer, product, seller and date dimensions across three fact grains |
+| [Reporting](docs/business_metrics.md) | 6 tables | Sales, buyer frequency, product, seller, delivery and payment KPIs |
+
+Credit cards accounted for 78.34% of recorded payments. Only 18 monthly growth comparisons have consecutive full daily coverage. The [business metrics guide](docs/business_metrics.md) explains which denominators to use when combining periods.
+
+### Local dbt documentation and lineage
+
+After a successful build, generate the catalog and serve the ignored target directory on loopback. Run from the repository root.
+
+```powershell
+.\venv\Scripts\python.exe dbt_project/check_connection.py docs
+.\venv\Scripts\python.exe -m http.server 8080 --bind 127.0.0.1 --directory dbt_project/target
+```
+
+Open [local dbt docs](http://127.0.0.1:8080/), select a model and open its lineage graph. Stop the server with Ctrl+C. Regenerate after model changes. The generated files include database metadata and compiled SQL. Keep them private.
+
 ## Tests
 
-**55 offline tests** passed without requiring credentials or source files. Enabling the **16 live checks** brought the total to **71 passing tests**. Live checks require the schema and indexes. They inspect metadata, query synthetic fixtures and roll back writes to isolated tables.
+**55 offline tests** passed without requiring credentials or source files. Enabling the **32 live checks** brought the total to **87 passing tests**. Live checks require the schema and indexes. They inspect metadata, query synthetic fixtures and roll back writes to isolated tables.
 
 ```powershell
 .\venv\Scripts\python.exe -m unittest discover -s tests
@@ -128,7 +188,7 @@ Remove-Item Env:RUN_POSTGRES_TESTS
 |---|---|---|
 | 1 | Python and SQLite ingestion, validation and SQL analytics | [Verified](docs/PRD.md) |
 | 2 | Native PostgreSQL and Psycopg 3 | [Verified](docs/PRD.md#step-8-release-verification) |
-| 3 | dbt transformations | Planned |
+| 3 | dbt transformations | [Verified locally](docs/PRD.md#step-7-release-verification) |
 | 4 | Docker, WSL2 and Airflow orchestration | Planned |
 | 5 | pytest and GitHub Actions CI | Planned |
 | 6 | CD, monitoring and dashboard | Planned |

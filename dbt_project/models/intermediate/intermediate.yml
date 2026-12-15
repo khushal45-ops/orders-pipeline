@@ -1,0 +1,187 @@
+version: 2
+
+models:
+  - name: int_order_items_aggregated
+    description: One row per order with items. Each line contributes once.
+    data_tests:
+      - order_group_count:
+          arguments:
+            source_table: order_items
+    columns:
+      - name: order_id
+        description: Purchase identifier across all statuses.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: item_count
+        description: Item rows, including repeated products.
+        data_tests:
+          - not_null
+      - name: product_value_brl
+        description: Sum of line prices excluding freight in BRL.
+        data_tests:
+          - not_null
+      - name: freight_brl
+        description: Sum of item freight charges in BRL.
+        data_tests:
+          - not_null
+
+  - name: int_order_payments_aggregated
+    description: One row per order with recorded payments, including zero amounts.
+    data_tests:
+      - order_group_count:
+          arguments:
+            source_table: order_payments
+    columns:
+      - name: order_id
+        description: Purchase identifier across all statuses.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: payment_count
+        description: Recorded payment rows including split tenders.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: Sum of payment rows in BRL before refund adjustments.
+        data_tests:
+          - not_null
+
+  - name: int_order_reviews_aggregated
+    description: One row per reviewed order. All reviews have equal weight.
+    data_tests:
+      - order_group_count:
+          arguments:
+            source_table: order_reviews
+    columns:
+      - name: order_id
+        description: Purchase identifier across all statuses.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: review_count
+        description: Number of review rows including ratings without comments.
+        data_tests:
+          - not_null
+      - name: average_review_score
+        description: Arithmetic mean across all recorded ratings for this order.
+        data_tests:
+          - not_null
+
+  - name: int_orders_enriched
+    description: One row per order. Absent children yield zero counts and NULL measures.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: orders
+    columns:
+      - name: order_id
+        description: Purchase identifier across all statuses.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist_orders')
+                field: order_id
+      - name: customer_id
+        description: Customer registration for this order.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist_customers')
+                field: customer_id
+      - name: order_status
+        description: Standardized fulfillment status.
+        data_tests:
+          - not_null
+      - name: purchased_at
+        description: Recorded purchase time.
+        data_tests:
+          - not_null
+      - name: approved_at
+        description: Payment approval time when known.
+      - name: handed_to_carrier_at
+        description: Recorded carrier handoff time.
+      - name: delivered_at
+        description: Actual customer receipt time.
+      - name: estimated_delivery_at
+        description: Promised receipt time.
+        data_tests:
+          - not_null
+      - name: item_count
+        description: Item rows, including repeated products.
+        data_tests:
+          - not_null
+      - name: product_value_brl
+        description: Sum of line prices excluding freight in BRL.
+      - name: freight_brl
+        description: Sum of item freight charges in BRL.
+      - name: payment_count
+        description: Recorded payment rows including split tenders.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: Sum of payment rows in BRL before refund adjustments.
+      - name: review_count
+        description: Number of review rows including ratings without comments.
+        data_tests:
+          - not_null
+      - name: average_review_score
+        description: Arithmetic mean across all recorded ratings for this order.
+      - name: delivery_days
+        description: Fractional days from purchase to receipt for measurable delivered orders.
+      - name: delivered_on_time
+        description: True for delivery by the promised calendar date, NULL when unmeasurable.
+
+  - name: int_products_enriched
+    description: One row per product, including absent and untranslated categories.
+    data_tests:
+      - same_row_count:
+          arguments:
+            source_table: products
+    columns:
+      - name: product_id
+        description: Catalog product identifier.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist_products')
+                field: product_id
+      - name: product_category_name
+        description: Original Portuguese category, possibly missing.
+      - name: product_category_name_english
+        description: English translation when available.
+      - name: category_label
+        description: English label, then original Portuguese, then Unknown for display.
+        data_tests:
+          - not_null
+      - name: product_name_length
+        description: Number of characters in the product name.
+      - name: product_description_length
+        description: Number of characters in the description.
+      - name: product_photo_count
+        description: Number of listing photos.
+      - name: product_weight_g
+        description: Weight in grams.
+      - name: product_length_cm
+        description: Length in centimeters.
+      - name: product_height_cm
+        description: Height in centimeters.
+      - name: product_width_cm
+        description: Width in centimeters.

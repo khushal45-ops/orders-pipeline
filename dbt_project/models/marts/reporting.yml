@@ -1,0 +1,212 @@
+version: 2
+
+models:
+  - name: mart_sales_monthly
+    description: One row per observed purchase month across all statuses.
+    columns:
+      - name: month_start
+        description: First calendar day of the purchase month.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: month_start
+      - name: order_count
+        description: Purchases across all statuses.
+        data_tests:
+          - not_null
+      - name: active_days
+        description: Distinct local purchase dates.
+        data_tests:
+          - not_null
+      - name: all_days
+        description: True when every calendar day has a purchase.
+        data_tests:
+          - not_null
+      - name: paid_orders
+        description: Orders with recorded payments, including zero amounts.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: Recorded BRL before refund adjustments.
+        data_tests:
+          - not_null
+      - name: average_order_value_brl
+        description: Mean total recorded BRL per order with payments.
+      - name: growth_pct
+        description: Percent change from the preceding month when both have full daily coverage.
+
+  - name: mart_customer_summary
+    description: One row per buyer across registrations and all statuses.
+    columns:
+      - name: customer_unique_id
+        description: Buyer identifier across registrations.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_unique_id
+      - name: first_purchase_date
+        description: First observed purchase date.
+        data_tests:
+          - not_null
+      - name: last_purchase_date
+        description: Last observed purchase date.
+        data_tests:
+          - not_null
+      - name: order_count
+        description: Purchases across all statuses.
+        data_tests:
+          - not_null
+      - name: is_repeat_buyer
+        description: At least two orders across all statuses. Average as integer for the repeat fraction.
+        data_tests:
+          - not_null
+      - name: paid_orders
+        description: Orders with recorded payments, including zero amounts.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: Recorded BRL before refund adjustments.
+      - name: average_order_value_brl
+        description: Mean total recorded BRL per order with payments.
+
+  - name: mart_product_performance
+    description: One row per product with delivered units.
+    columns:
+      - name: product_id
+        description: Original catalog identifier.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+      - name: category_label
+        description: English category with Portuguese and Unknown fallbacks.
+        data_tests:
+          - not_null
+      - name: units
+        description: Delivered line count, including repeated products.
+        data_tests:
+          - not_null
+      - name: delivered_orders
+        description: Distinct delivered orders for this group.
+        data_tests:
+          - not_null
+      - name: item_value_brl
+        description: Delivered line prices in BRL excluding freight.
+        data_tests:
+          - not_null
+
+  - name: mart_seller_performance
+    description: One row per seller with delivered units. Delivery counts each seller-order once.
+    columns:
+      - name: seller_id
+        description: Original seller identifier.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_sellers')
+                field: seller_id
+      - name: seller_state
+        description: State code of the registered seller.
+        data_tests:
+          - not_null
+      - name: units
+        description: Delivered line count, including repeated products.
+        data_tests:
+          - not_null
+      - name: item_value_brl
+        description: Delivered line prices in BRL excluding freight.
+        data_tests:
+          - not_null
+      - name: delivered_orders
+        description: Distinct delivered orders for this group.
+        data_tests:
+          - not_null
+      - name: measured_orders
+        description: Delivered orders with actual and promised dates.
+        data_tests:
+          - not_null
+      - name: on_time_orders
+        description: Measurable receipts on or before the promised date.
+        data_tests:
+          - not_null
+      - name: on_time_pct
+        description: Percent on time among measured orders.
+      - name: average_delivery_days
+        description: Mean fractional days from purchase to measurable receipt.
+
+  - name: mart_delivery_monthly
+    description: One row per observed purchase month including months without measured deliveries.
+    columns:
+      - name: month_start
+        description: First calendar day of the purchase month.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: month_start
+      - name: all_days
+        description: True when every calendar day has a purchase.
+        data_tests:
+          - not_null
+      - name: delivered_orders
+        description: Distinct delivered orders for this group.
+        data_tests:
+          - not_null
+      - name: measured_orders
+        description: Delivered orders with actual and promised dates.
+        data_tests:
+          - not_null
+      - name: on_time_orders
+        description: Measurable receipts on or before the promised date.
+        data_tests:
+          - not_null
+      - name: late_orders
+        description: Measurable receipts after the promised date.
+        data_tests:
+          - not_null
+      - name: on_time_pct
+        description: Percent on time among measured orders.
+      - name: total_delivery_days
+        description: Sum of elapsed days for weighting across months.
+      - name: average_delivery_days
+        description: Mean fractional days from purchase to measurable receipt.
+
+  - name: mart_payment_summary
+    description: One row per payment method across all statuses.
+    columns:
+      - name: payment_type
+        description: Recorded payment method.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('fct_order_payments')
+                field: payment_type
+      - name: payment_entries
+        description: Payment rows including split tenders.
+        data_tests:
+          - not_null
+      - name: orders_using_method
+        description: Distinct orders using this method, overlapping across methods.
+        data_tests:
+          - not_null
+      - name: recorded_payment_brl
+        description: Recorded BRL before refund adjustments.
+        data_tests:
+          - not_null
+      - name: contribution_pct
+        description: Percent of total recorded BRL across all methods.

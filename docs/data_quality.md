@@ -51,6 +51,14 @@ The report at `data/processed/reconciliation_report.json` is ignored by Git. Eac
 
 The verified snapshot had 2,448 missing product cells, 4,908 missing order cells, 145,903 missing review cells and 261,831 repeated geographic observations. Matching records are summarized by table without exposing individual rows. Sorting fingerprints requires memory proportional to the largest table.
 
+## dbt source checks
+
+The [source definitions](../dbt_project/models/staging/sources.yml) mirror the PostgreSQL constraints. The 40 required fields have not-null tests. The 13 nullable fields allow missing values. Six single-column keys have uniqueness checks, including the generated geolocation ID. Coordinates and postal prefixes may repeat.
+
+The [pair test](../dbt_project/macros/unique_pair.sql) groups by the two original columns for each composite key. It checks item sequence within order, payment sequence within order and review ID with order ID. Six relationship checks enforce the declared foreign keys. Incomplete category translations and nonunique postal lookups are excluded.
+
+The historical snapshot has no freshness schedule. Run reconciliation separately to detect missing records or changed values that still satisfy the constraints.
+
 ## PostgreSQL analytics
 
 [The runner](../analytics/run_postgres_queries.py) opens PostgreSQL in read-only repeatable-read mode and SQLite in read-only file mode with an explicit transaction. Run between refreshes since their snapshots are independent. PostgreSQL NUMERIC values are saved as decimal strings in the local JSON report to preserve precision. Comparison uses decimal values for SQLite floats and checks every ordered row, including labels, counts and NULLs. No extra tolerance is applied after SQL rounding. Each comparison is PASS or FAIL. The four advanced analyses are PostgreSQL-only.
@@ -72,3 +80,52 @@ The verified snapshot had 2,448 missing product cells, 4,908 missing order cells
 - **Monthly recorded payments** attributes split payments to the order's purchase month because the dataset has no payment timestamp. Include all observed months, even those flagged by the coverage check. An observed month with no payments reports zero. Read the growth query's active_days and all_days alongside totals. These amounts describe purchases, not cash settlement dates.
 - **Category ranking** applies DENSE_RANK to delivered units. Ties share a rank. The denominator for unit share is all delivered item rows, including Unknown. Item value sums prices without freight. It is separate from recorded payments.
 - **Seller delivery** counts one observation per distinct seller and measurable delivered order. Multiple items from one seller count once. A shared order contributes to each participating seller. The order's delivery outcome cannot identify which seller caused a delay. Results are ordered by sample size with no minimum volume filter.
+
+## Staging validation
+
+The nine views in staging use explicit columns without joins, filters or deduplication. Product length aliases fix the source spelling. Timestamp names ending in _at retain the full local timestamp. Payment sequence and coordinates have readable aliases. IDs, postal prefixes, category labels, NUMERIC(14,2) amounts and generated location IDs pass through unchanged.
+
+Cities, order statuses and payment methods use lowercase and trimmed outer spaces. State codes use uppercase and trimmed outer spaces. One geolocation city changed on this snapshot. Review text containing only whitespace becomes NULL (two titles and 27 messages). Existing NULLs and all nonblank feedback remain intact.
+
+Each build checks 40 required fields, six single keys, three composite keys, six relationships between views and nine [source row counts](../dbt_project/macros/same_row_count.sql). Geolocation uniqueness applies only to its generated ID.
+
+For Step 3 verification, read-only transactions streamed PostgreSQL binary rows ordered by the first two columns, which cover each primary key. SHA-256 digests of all view columns matched separate raw projections with the documented text rules after both builds. Raw hashes included the generated IDs. These one-time comparisons supplement the recurring dbt checks. Equal counts alone cannot detect changed values.
+
+## Intermediate validation
+
+The [37 intermediate checks](../dbt_project/models/intermediate/intermediate.yml) include required values, unique keys, relationships, five grain checks and an [independent totals comparison](../dbt_project/tests/reconcile_order_totals.sql). The three aggregate counts match distinct raw order IDs in their respective child tables. Enriched counts match the parent tables.
+
+| Measure | Raw and enriched |
+|---|---:|
+| Item rows | 112,650 |
+| Payment entries | 103,886 |
+| Review rows | 99,224 |
+| Product value | R$13,591,643.70 |
+| Freight | R$2,251,909.54 |
+| Recorded payments | R$16,008,872.12 |
+
+Each monetary sum must match its own raw source exactly. There is no assumption that payments equal product value plus freight. The one order without payments is excluded from the R$160.99 average. Three orders have a recorded total of zero. Of 96,470 measurable deliveries, 89,936 were on time and mean duration was 12.56 days.
+
+Totals cannot detect every offsetting error. [Synthetic tests](../tests/test_intermediate.py) bind the actual model SQL to read-only PostgreSQL fixtures with manually calculated expectations. These run with the live Python suite because the restricted dbt role lacks the temporary table privilege required by native dbt unit tests.
+
+## Dimensional validation
+
+The [dimensional tables](dimensional_model.md) add 77 checks to the 156 existing dbt tests. They cover non-null keys and required attributes, uniqueness at each grain, parent links, source counts, [calendar continuity](../dbt_project/tests/continuous_calendar.sql) and [customer and purchase date consistency](../dbt_project/tests/fact_order_context.sql).
+
+[Per-order reconciliation](../dbt_project/tests/reconcile_fact_amounts.sql) separately sums raw and fact lines and payments, then compares the results to fct_orders and int_orders_enriched with NULL-safe comparisons. The verified product, freight and recorded payment totals matched the intermediate amounts above to the cent. Counts by business key and NULL-aware comparisons distinguish orders without payments from genuine zero values.
+
+[Independent synthetic tests](../tests/test_dimensional.py) run the model SQL against read-only fixtures for repeat registrations, product and seller links, missing children, equal-price items, split payments and a leap day. Ordered binary SHA-256 comparisons across both builds were separate verification steps, outside the automated suite.
+
+## Reporting validation
+
+The [reporting definitions](../dbt_project/models/marts/reporting.yml) and two singular tests add 48 dbt checks. [Totals](../dbt_project/tests/reporting_totals.sql) compare order and payment counts, recorded BRL, delivered lines and item value, and measurable and on-time deliveries to the facts. [Ratios](../dbt_project/tests/reporting_ratios.sql) check denominator handling, buyer flags, AOV, delivery rates and payment contributions. Both month labels are checked against dim_date.month_start because the first observed month starts before the first daily key.
+
+Eight [synthetic PostgreSQL tests](../tests/test_reporting.py) use hand-calculated outcomes for repeated registrations, split payments, identical prices, multi-seller orders, missing deliveries, zero totals, gaps and leap-year coverage.
+
+Step 6 also compared all ordered analytical outputs separately from the recurring suite. The order status breakdown came from fct_orders. Reconstructed category rankings used product totals, and seller results included only measurable groups. The five payment methods matched fact-level entry counts, distinct orders and amounts. For deterministic verification, ordered binary SHA-256 fingerprints were compared between report builds and before and after for raw tables.
+
+## Release verification
+
+The 281 checks from Step 6 are supplemented by three cross-checks. [Registration mapping](../dbt_project/tests/customer_identity.sql) compares each customer registration with its staging buyer ID. [Monthly reconciliation](../dbt_project/tests/reconcile_monthly_reports.sql) checks the period keys, order and payment counts, recorded amounts, daily coverage agreement and delivery measures. [Payment methods](../dbt_project/tests/reconcile_payment_methods.sql) checks entry counts, distinct orders and amounts per method. Full joins detect missing groups on either side even when grand totals agree.
+
+The dbt graph ends at the geolocation staging view for geographic observations. Joining postal prefixes directly would multiply rows. All other staging models feed one or more downstream models. See [local lineage](../README.md#local-dbt-documentation-and-lineage).
