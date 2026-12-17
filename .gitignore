@@ -5,6 +5,7 @@
 venv/
 .venv/
 .venv-*/
+/.prefect/
 .aws/
 *.pem
 *.key

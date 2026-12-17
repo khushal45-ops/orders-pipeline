@@ -1,4 +1,5 @@
 """Local PostgreSQL access. Keep the administrator account out of the pipeline."""
+import sys
 from pathlib import Path
 
 import psycopg
@@ -74,10 +75,27 @@ def check_connection():
         return version, result
 
 
+def temporary_connection_error(error):
+    """Only signal a retry for known availability errors in this read-only probe."""
+    if not isinstance(error, psycopg.OperationalError):
+        return False
+    if error.sqlstate:
+        return error.sqlstate in {"08001", "08006", "53300", "57P01", "57P02", "57P03"}
+    # Initial libpq connection failures often lack SQLSTATE.
+    message = str(error).lower()
+    if any(term in message for term in ("password", "authentication", "pg_hba", "does not exist")):
+        return False
+    return any(term in message for term in (
+        "connection refused", "connection reset", "connection timed out",
+        "timeout expired", "database system is starting up", "too many clients",
+    ))
+
+
 if __name__ == "__main__":
     try:
         version, result = check_connection()
     except (psycopg.Error, ValueError, RuntimeError, OSError) as error:
-        raise SystemExit("Project login/check (orders_app, orders_analytics): " + safe_error(error)) from None
+        print("Project login/check (orders_app, orders_analytics): " + safe_error(error), file=sys.stderr)
+        raise SystemExit(75 if temporary_connection_error(error) else 1) from None
     print(version)
     print("SELECT 1 returned", result)
